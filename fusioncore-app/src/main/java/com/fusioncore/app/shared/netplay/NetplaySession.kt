@@ -2,17 +2,19 @@ package com.fusioncore.app.shared.netplay
 
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
 import kotlin.random.Random
+import timber.log.Timber
+
+private const val MAX_MESSAGE = 32 * 1024 * 1024
 
 data class NetplayPlayer(val index: Int, val name: String)
 
@@ -40,9 +42,13 @@ sealed interface RemoteInput {
  */
 class NetplaySession private constructor(
     val isHost: Boolean,
-    val localName: String,
+    name: String,
 ) {
     enum class Status { CONNECTING, CONNECTED, CLOSED, ERROR }
+
+    val localName = sanitizePlayerName(name)
+
+    private data class Frame(val type: Int, val payload: ByteArray)
 
     private class Peer(val socket: Socket, val index: Int, var name: String) {
         val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
@@ -50,6 +56,7 @@ class NetplaySession private constructor(
 
         @Synchronized
         fun send(type: Int, payload: ByteArray) {
+            if (payload.size > MAX_MESSAGE) throw IOException("Mensaje de red demasiado grande.")
             out.writeByte(type); out.writeInt(payload.size); out.write(payload); out.flush()
         }
     }
@@ -101,27 +108,44 @@ class NetplaySession private constructor(
         try {
             socket.tcpNoDelay = true
             val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
-            val type = input.readUnsignedByte(); val len = input.readInt()
-            if (type != HELLO || len > 1024) { socket.close(); return }
-            val body = ByteArray(len).also { input.readFully(it) }
-            val d = DataInputStream(body.inputStream())
-            val tok = d.readInt(); val name = d.readUTF()
-            val free = (1..3).firstOrNull { i -> peers.none { it.index == i } }
-            val tmp = Peer(socket, free ?: -1, name)
-            if (tok != token) { tmp.send(REJECT, utf("Código incorrecto")); socket.close(); return }
-            if (free == null) { tmp.send(REJECT, utf("Sala llena")); socket.close(); return }
-            peer = tmp
-            peers.add(peer)
-            peer.send(WELCOME, byteArrayOf(free.toByte()))
-            broadcastRoster()
-            gameStart.replayCache.lastOrNull()?.let { peer.send(START, encodeGame(it)) }
-            while (!closed) {
-                val t = peer.input.readUnsignedByte(); val l = peer.input.readInt()
-                if (l < 0 || l > MAX_MESSAGE) break
-                val data = ByteArray(l).also { peer.input.readFully(it) }
-                handleFromGuest(peer, t, data)
+            val frame = readFrame(input, MAX_HELLO_SIZE)
+            if (frame.type != HELLO) {
+                throw IOException("Solicitud de conexión no válida.")
             }
-        } catch (_: Exception) {
+            val d = DataInputStream(frame.payload.inputStream())
+            val tok = d.readInt()
+            val name = sanitizePlayerName(d.readUTF())
+            if (d.available() != 0) throw IOException("Solicitud de conexión no válida.")
+            if (tok != token) {
+                DataOutputStream(BufferedOutputStream(socket.getOutputStream())).apply {
+                    val payload = utf("Código incorrecto")
+                    writeByte(REJECT); writeInt(payload.size); write(payload); flush()
+                }
+                socket.close()
+                return
+            }
+            val acceptedPeer = synchronized(peers) {
+                val free = (1..3).firstOrNull { index -> peers.none { it.index == index } }
+                free?.let { index -> Peer(socket, index, name).also { peers.add(it) } }
+            }
+            if (acceptedPeer == null) {
+                val payload = utf("Sala llena")
+                DataOutputStream(BufferedOutputStream(socket.getOutputStream())).apply {
+                    writeByte(REJECT); writeInt(payload.size); write(payload); flush()
+                }
+                socket.close()
+                return
+            }
+            peer = acceptedPeer
+            acceptedPeer.send(WELCOME, byteArrayOf(acceptedPeer.index.toByte()))
+            broadcastRoster()
+            gameStart.replayCache.lastOrNull()?.let { acceptedPeer.send(START, encodeGame(it)) }
+            while (!closed) {
+                val message = readFrame(acceptedPeer.input)
+                handleFromGuest(acceptedPeer, message.type, message.payload)
+            }
+        } catch (exception: Exception) {
+            if (!closed) Timber.w(exception, "Closing invalid netplay peer")
         } finally {
             peer?.let { peers.remove(it); broadcastRoster() }
             runCatching { socket.close() }
@@ -129,22 +153,37 @@ class NetplaySession private constructor(
     }
 
     private fun handleFromGuest(peer: Peer, type: Int, data: ByteArray) {
+        validatePeerMessage(type, data)
         when (type) {
             INPUT, CHAT, VOICE -> {
                 data[0] = peer.index.toByte() // never trust the sender's player id
-                peers.filter { it !== peer }.forEach { runCatching { it.send(type, data) } }
+                relayToPeers(type, data, peer)
                 dispatch(type, data)
             }
             REQUEST_STATE -> stateRequests.tryEmit(Unit)
+            else -> throw IOException("Tipo de mensaje no permitido.")
         }
     }
 
     private fun broadcastRoster() {
-        val list = listOf(NetplayPlayer(0, localName)) + peers.map { NetplayPlayer(it.index, it.name) }
-        players.value = list
-        val bos = java.io.ByteArrayOutputStream()
-        DataOutputStream(bos).apply { writeByte(list.size); list.forEach { writeByte(it.index); writeUTF(it.name) } }
-        peers.forEach { runCatching { it.send(ROSTER, bos.toByteArray()) } }
+        var retry: Boolean
+        do {
+            retry = false
+            val list = listOf(NetplayPlayer(0, localName)) + peers.map { NetplayPlayer(it.index, it.name) }
+            players.value = list
+            val bos = java.io.ByteArrayOutputStream()
+            DataOutputStream(bos).apply { writeByte(list.size); list.forEach { writeByte(it.index); writeUTF(it.name) } }
+            peers.forEach { peer ->
+                try {
+                    peer.send(ROSTER, bos.toByteArray())
+                } catch (_: Exception) {
+                    if (peers.remove(peer)) {
+                        runCatching { peer.socket.close() }
+                        retry = true
+                    }
+                }
+            }
+        } while (retry)
     }
 
     // ---------- guest ----------
@@ -159,19 +198,38 @@ class NetplaySession private constructor(
                 DataOutputStream(bos).apply { writeInt(target.token); writeUTF(localName) }
                 p.send(HELLO, bos.toByteArray())
                 while (!closed) {
-                    val t = p.input.readUnsignedByte(); val l = p.input.readInt()
-                    if (l < 0 || l > MAX_MESSAGE) break
-                    val data = ByteArray(l).also { p.input.readFully(it) }
-                    when (t) {
-                        WELCOME -> { localIndex = data[0].toInt(); status.value = Status.CONNECTED }
-                        REJECT -> { fail(String(data, 2, data.size - 2)); return@thread }
+                    val message = readFrame(p.input)
+                    val data = message.payload
+                    when (message.type) {
+                        WELCOME -> {
+                            if (data.size != 1 || data[0].toInt() !in 1..3) {
+                                throw IOException("Respuesta de bienvenida no válida.")
+                            }
+                            localIndex = data[0].toInt()
+                            status.value = Status.CONNECTED
+                        }
+                        REJECT -> { fail(decodeUtf(data)); return@thread }
                         ROSTER -> {
                             val d = DataInputStream(data.inputStream())
-                            players.value = (0 until d.readUnsignedByte()).map { NetplayPlayer(d.readUnsignedByte(), d.readUTF()) }
+                            val count = d.readUnsignedByte()
+                            if (count !in 1..4) throw IOException("Lista de jugadores no válida.")
+                            val roster = (0 until count).map {
+                                val index = d.readUnsignedByte()
+                                if (index !in 0..3) throw IOException("Jugador no válido.")
+                                NetplayPlayer(index, sanitizePlayerName(d.readUTF()))
+                            }
+                            if (d.available() != 0 || roster.map { it.index }.toSet().size != roster.size) {
+                                throw IOException("Lista de jugadores no válida.")
+                            }
+                            players.value = roster
                         }
                         START -> gameStart.tryEmit(decodeGame(data))
                         STATE -> incomingState.tryEmit(data)
-                        else -> dispatch(t, data)
+                        INPUT, CHAT, VOICE -> {
+                            validatePeerMessage(message.type, data)
+                            dispatch(message.type, data)
+                        }
+                        else -> throw IOException("Tipo de mensaje desconocido.")
                     }
                 }
                 if (!closed) fail("Conexión cerrada por el host")
@@ -186,6 +244,7 @@ class NetplaySession private constructor(
     private fun dispatch(type: Int, data: ByteArray) {
         val d = DataInputStream(data.inputStream())
         val player = d.readUnsignedByte()
+        if (player !in 0..3) throw IOException("Identificador de jugador no válido.")
         when (type) {
             INPUT -> if (d.readUnsignedByte() == 0) {
                 remoteInput.tryEmit(RemoteInput.Key(player, d.readInt(), d.readInt()))
@@ -201,7 +260,35 @@ class NetplaySession private constructor(
     }
 
     private fun sendToOthers(type: Int, data: ByteArray) {
-        if (isHost) peers.forEach { runCatching { it.send(type, data) } } else hostPeer?.let { runCatching { it.send(type, data) } }
+        if (data.size > MAX_MESSAGE) {
+            errorMessage.value = "El mensaje supera el tamaño permitido."
+            return
+        }
+        if (isHost) {
+            relayToPeers(type, data)
+        } else {
+            hostPeer?.let { peer ->
+                try {
+                    peer.send(type, data)
+                } catch (exception: Exception) {
+                    if (!closed) fail("Se perdió la conexión con el anfitrión: ${exception.message}")
+                }
+            }
+        }
+    }
+
+    private fun relayToPeers(type: Int, data: ByteArray, excludedPeer: Peer? = null) {
+        var rosterChanged = false
+        peers.filter { it !== excludedPeer }.forEach { peer ->
+            try {
+                peer.send(type, data)
+            } catch (_: Exception) {
+                peers.remove(peer)
+                runCatching { peer.socket.close() }
+                rosterChanged = true
+            }
+        }
+        if (rosterChanged) broadcastRoster()
     }
 
     fun sendKey(action: Int, keyCode: Int) {
@@ -231,17 +318,17 @@ class NetplaySession private constructor(
     fun announceGame(info: GameInfo) {
         if (!isHost) return
         gameStart.tryEmit(info)
-        peers.forEach { runCatching { it.send(START, encodeGame(info)) } }
+        sendToOthers(START, encodeGame(info))
     }
 
     /** Host only: pushes a save state so every guest resumes from the same point. */
     fun pushState(state: ByteArray) {
-        if (isHost) peers.forEach { runCatching { it.send(STATE, state) } }
+        if (isHost) sendToOthers(STATE, state)
     }
 
     /** Guest only: asks the host for a fresh state (e.g. once the game finished loading). */
     fun requestState() {
-        if (!isHost) hostPeer?.let { runCatching { it.send(REQUEST_STATE, ByteArray(0)) } }
+        if (!isHost) sendToOthers(REQUEST_STATE, ByteArray(0))
     }
 
     private fun fail(message: String) {
@@ -264,7 +351,63 @@ class NetplaySession private constructor(
         DataOutputStream(it).apply { writeUTF(g.systemId); writeUTF(g.fileName); writeUTF(g.title) }
     }.toByteArray()
 
-    private fun decodeGame(b: ByteArray) = DataInputStream(b.inputStream()).let { GameInfo(it.readUTF(), it.readUTF(), it.readUTF()) }
+    private fun decodeGame(b: ByteArray): GameInfo =
+        DataInputStream(b.inputStream()).let {
+            val game = GameInfo(it.readUTF(), it.readUTF(), it.readUTF())
+            if (it.available() != 0) throw IOException("Datos de juego no válidos.")
+            game
+        }
+
+    private fun decodeUtf(b: ByteArray): String =
+        DataInputStream(b.inputStream()).let {
+            val value = it.readUTF()
+            if (it.available() != 0) throw IOException("Respuesta de rechazo no válida.")
+            value
+        }
+
+    private fun readFrame(input: DataInputStream, maxSize: Int = MAX_MESSAGE): Frame {
+        val type = input.readUnsignedByte()
+        val size = input.readInt()
+        if (size !in 0..maxSize) throw IOException("Tamaño de mensaje no válido.")
+        return Frame(type, ByteArray(size).also { input.readFully(it) })
+    }
+
+    private fun validatePeerMessage(type: Int, data: ByteArray) {
+        when (type) {
+            INPUT -> {
+                if (data.size < 2) throw IOException("Entrada incompleta.")
+                val input = DataInputStream(data.inputStream())
+                input.readUnsignedByte()
+                when (input.readUnsignedByte()) {
+                    0 -> if (data.size != 10) throw IOException("Entrada de botón no válida.")
+                    1 -> {
+                        if (data.size != 14) throw IOException("Entrada de movimiento no válida.")
+                        input.readInt()
+                        if (!input.readFloat().isFinite() || !input.readFloat().isFinite()) {
+                            throw IOException("Coordenadas de movimiento no válidas.")
+                        }
+                    }
+                    else -> throw IOException("Tipo de entrada no válido.")
+                }
+            }
+            CHAT -> {
+                if (data.size !in 4..MAX_CHAT_MESSAGE) throw IOException("Mensaje de chat no válido.")
+                val input = DataInputStream(data.inputStream())
+                input.readUnsignedByte()
+                val text = input.readUTF()
+                if (text.length > 300 || text.isBlank() || input.available() != 0) {
+                    throw IOException("Mensaje de chat no válido.")
+                }
+            }
+            VOICE -> {
+                if (data.size !in 3..MAX_VOICE_MESSAGE || (data.size - 1) % 2 != 0) {
+                    throw IOException("Paquete de voz no válido.")
+                }
+            }
+            REQUEST_STATE -> if (data.isNotEmpty()) throw IOException("Solicitud de estado no válida.")
+            else -> throw IOException("Tipo de mensaje no permitido.")
+        }
+    }
 
     companion object {
         private const val HELLO = 1
@@ -277,7 +420,12 @@ class NetplaySession private constructor(
         private const val STATE = 8
         private const val REQUEST_STATE = 9
         private const val REJECT = 11
-        private const val MAX_MESSAGE = 32 * 1024 * 1024
+        private const val MAX_HELLO_SIZE = 1024
+        private const val MAX_CHAT_MESSAGE = 2048
+        private const val MAX_VOICE_MESSAGE = 8192
+
+        private fun sanitizePlayerName(name: String): String =
+            name.filterNot { Character.isISOControl(it) }.trim().take(16).ifBlank { "Player" }
 
         fun host(name: String) = NetplaySession(true, name).also { it.startHost() }
 

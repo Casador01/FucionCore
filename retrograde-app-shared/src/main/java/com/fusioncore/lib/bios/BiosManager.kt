@@ -2,7 +2,6 @@ package com.fusioncore.lib.bios
 
 import com.fusioncore.common.files.safeDelete
 import com.fusioncore.common.kotlin.associateByNotNull
-import com.fusioncore.common.kotlin.writeToFile
 import com.fusioncore.lib.library.SystemCoreConfig
 import com.fusioncore.lib.library.SystemID
 import com.fusioncore.lib.library.db.entity.Game
@@ -12,7 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 
 class BiosManager(private val directoriesManager: DirectoriesManager) {
     private val crcLookup = SUPPORTED_BIOS.associateByNotNull { it.externalCRC32 }
@@ -41,7 +42,7 @@ class BiosManager(private val directoriesManager: DirectoriesManager) {
         Timber.d("Required regional files for game: $requiredRegionalFiles")
 
         return (coreConfig.requiredBIOSFiles + requiredRegionalFiles)
-            .filter { !File(directoriesManager.getSystemDirectory(), it).exists() }
+            .filterNot(::isValidSystemBios)
     }
 
     fun deleteBiosBefore(timestampMs: Long) {
@@ -57,12 +58,18 @@ class BiosManager(private val directoriesManager: DirectoriesManager) {
 
     @Deprecated("Use the suspend variant")
     fun getBiosInfo(): BiosInfo {
-        val bios =
-            SUPPORTED_BIOS.groupBy {
-                File(directoriesManager.getSystemDirectory(), it.libretroFileName).exists()
-            }.withDefault { listOf() }
-
-        return BiosInfo(bios.getValue(true), bios.getValue(false))
+        val detected = mutableListOf<Bios>()
+        val invalid = mutableListOf<Bios>()
+        val notDetected = mutableListOf<Bios>()
+        SUPPORTED_BIOS.forEach { bios ->
+            val file = File(directoriesManager.getSystemDirectory(), bios.libretroFileName)
+            when {
+                !file.exists() -> notDetected += bios
+                isValidBios(file, bios) -> detected += bios
+                else -> invalid += bios
+            }
+        }
+        return BiosInfo(detected, notDetected, invalid)
     }
 
     suspend fun getBiosInfoAsync(): BiosInfo =
@@ -78,15 +85,124 @@ class BiosManager(private val directoriesManager: DirectoriesManager) {
         val bios = findByCRC(storageFile) ?: findByName(storageFile) ?: return false
 
         Timber.i("Importing bios file: $bios")
-
-        val biosFile = File(directoriesManager.getSystemDirectory(), bios.libretroFileName)
-        if (biosFile.exists() && biosFile.setLastModified(normalizeTimestamp(timestampMs))) {
-            Timber.d("Bios file already present. Updated last modification date.")
-        } else {
-            Timber.d("Bios file not available. Copying new file.")
-            inputStream.writeToFile(biosFile)
+        val directory = getSystemDirectory()
+        val tempFile = File(directory, ".bios-import-${System.nanoTime()}.tmp")
+        try {
+            if (!copyBounded(inputStream, tempFile)) return false
+            if (!isValidBios(tempFile, bios)) {
+                Timber.w("Ignoring BIOS candidate with an unexpected MD5: ${storageFile.name}")
+                return false
+            }
+            installVerifiedBios(bios, tempFile, timestampMs)
+            return true
+        } finally {
+            tempFile.delete()
         }
-        return true
+    }
+
+    suspend fun importBios(inputStream: InputStream): Bios =
+        withContext(Dispatchers.IO) {
+            val directory = getSystemDirectory()
+            val tempFile = File(directory, ".bios-import-${System.nanoTime()}.tmp")
+            try {
+                if (!copyBounded(inputStream, tempFile)) {
+                    throw BiosImportException("El archivo supera el tamaño máximo permitido para una BIOS.")
+                }
+                val bios = SUPPORTED_BIOS.firstOrNull { isValidBios(tempFile, it) }
+                    ?: throw BiosImportException("El archivo no coincide con ninguna BIOS admitida.")
+                installVerifiedBios(bios, tempFile, System.currentTimeMillis())
+                bios
+            } finally {
+                tempFile.delete()
+            }
+        }
+
+    private fun installVerifiedBios(bios: Bios, tempFile: File, timestampMs: Long) {
+        val directory = getSystemDirectory()
+        val target = File(directory, bios.libretroFileName)
+        if (target.isFile && isValidBios(target, bios)) {
+            target.setLastModified(normalizeTimestamp(timestampMs))
+            return
+        }
+
+        val backup = File(directory, ".${bios.libretroFileName}.${System.nanoTime()}.bak")
+        var movedOldFile = false
+        try {
+            if (target.exists()) {
+                if (!target.renameTo(backup)) throw IOException("No se pudo guardar la BIOS anterior.")
+                movedOldFile = true
+            }
+            if (!tempFile.renameTo(target)) throw IOException("No se pudo instalar la BIOS verificada.")
+            target.setLastModified(normalizeTimestamp(timestampMs))
+            if (movedOldFile) backup.delete()
+        } catch (exception: Exception) {
+            if (movedOldFile && !target.exists() && !backup.renameTo(target)) {
+                exception.addSuppressed(IOException("No se pudo restaurar la BIOS anterior."))
+            }
+            throw exception
+        }
+    }
+
+    private fun getSystemDirectory(): File {
+        val directory = directoriesManager.getSystemDirectory()
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+            throw IOException("No se pudo crear la carpeta del sistema.")
+        }
+        return directory
+    }
+
+    private fun copyBounded(inputStream: InputStream, target: File): Boolean {
+        var copied = 0L
+        var tooLarge = false
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        target.outputStream().buffered().use { output ->
+            while (true) {
+                val count = inputStream.read(buffer)
+                if (count < 0) break
+                if (count == 0) {
+                    val value = inputStream.read()
+                    if (value < 0) break
+                    copied++
+                    if (copied > MAX_BIOS_SIZE_BYTES) {
+                        tooLarge = true
+                        break
+                    }
+                    output.write(value)
+                    continue
+                }
+                copied += count
+                if (copied > MAX_BIOS_SIZE_BYTES) {
+                    tooLarge = true
+                    break
+                }
+                output.write(buffer, 0, count)
+            }
+        }
+        if (tooLarge) target.delete()
+        return !tooLarge
+    }
+
+    private fun isValidSystemBios(fileName: String): Boolean {
+        val file = File(directoriesManager.getSystemDirectory(), fileName)
+        if (!file.isFile) return false
+        val bios = SUPPORTED_BIOS.firstOrNull { it.libretroFileName == fileName } ?: return true
+        return isValidBios(file, bios)
+    }
+
+    private fun isValidBios(file: File, bios: Bios): Boolean =
+        file.isFile && md5(file).equals(bios.md5, ignoreCase = true)
+
+    private fun md5(file: File): String {
+        val digest = MessageDigest.getInstance("MD5")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02X".format(it.toInt() and 0xFF) }
     }
 
     private fun findByCRC(storageFile: StorageFile): Bios? {
@@ -99,9 +215,17 @@ class BiosManager(private val directoriesManager: DirectoriesManager) {
 
     private fun normalizeTimestamp(timestamp: Long) = (timestamp / 1000) * 1000
 
-    data class BiosInfo(val detected: List<Bios>, val notDetected: List<Bios>)
+    data class BiosInfo(
+        val detected: List<Bios>,
+        val notDetected: List<Bios>,
+        val invalid: List<Bios> = emptyList(),
+    )
+
+    class BiosImportException(message: String) : IOException(message)
 
     companion object {
+        private const val MAX_BIOS_SIZE_BYTES = 16L * 1024 * 1024
+
         private val SUPPORTED_BIOS =
             listOf(
                 Bios(

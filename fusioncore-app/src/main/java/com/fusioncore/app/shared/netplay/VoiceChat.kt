@@ -3,15 +3,17 @@ package com.fusioncore.app.shared.netplay
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -26,6 +28,8 @@ class VoiceChat(private val session: NetplaySession) {
     private var recordJob: Job? = null
     private val _talking = MutableStateFlow(false)
     val talking: StateFlow<Boolean> = _talking
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
 
     init {
         scope.launch {
@@ -34,31 +38,74 @@ class VoiceChat(private val session: NetplaySession) {
     }
 
     @SuppressLint("MissingPermission")
+    @Synchronized
     fun startTalking() {
-        if (recordJob != null) return
+        if (recordJob?.isActive == true) return
+        _error.value = null
         _talking.value = true
-        recordJob =
-            scope.launch {
-                val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, FRAME * 4))
-                if (rec.state != AudioRecord.STATE_INITIALIZED) { _talking.value = false; recordJob = null; return@launch }
-                val buf = ByteArray(FRAME)
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var recorder: AudioRecord? = null
                 try {
-                    rec.startRecording()
-                    while (_talking.value) {
-                        val n = rec.read(buf, 0, buf.size)
-                        if (n > 0) session.sendVoice(buf.copyOf(n))
+                    val minBuffer =
+                        AudioRecord.getMinBufferSize(
+                            RATE,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                        )
+                    if (minBuffer <= 0) throw IllegalStateException("El micrófono no está disponible.")
+                    val audioRecord =
+                        AudioRecord(
+                            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                            RATE,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            maxOf(minBuffer, FRAME * 4),
+                        )
+                    recorder = audioRecord
+                    if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                        throw IllegalStateException("No se pudo inicializar el micrófono.")
                     }
+                    audioRecord.startRecording()
+                    val buffer = ByteArray(FRAME)
+                    while (isActive && _talking.value) {
+                        val count = audioRecord.read(buffer, 0, buffer.size)
+                        when {
+                            count > 0 -> session.sendVoice(buffer.copyOf(count))
+                            count < 0 -> throw IllegalStateException("Error al leer el micrófono ($count).")
+                        }
+                    }
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    _error.value = exception.message ?: "No se pudo iniciar el micrófono."
                 } finally {
-                    runCatching { rec.stop() }
-                    rec.release()
+                    recorder?.let {
+                        try {
+                            if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                                runCatching { it.stop() }
+                            }
+                            it.release()
+                        } catch (exception: Exception) {
+                            _error.value = exception.message ?: "No se pudo liberar el micrófono."
+                        }
+                    }
+                    _talking.value = false
                 }
             }
+        recordJob = job
+        job.invokeOnCompletion {
+            synchronized(this) {
+                if (recordJob === job) recordJob = null
+            }
+        }
+        job.start()
     }
 
+    @Synchronized
     fun stopTalking() {
         _talking.value = false
-        recordJob = null
+        recordJob?.cancel()
     }
 
     private fun play(player: Int, pcm: ByteArray) {

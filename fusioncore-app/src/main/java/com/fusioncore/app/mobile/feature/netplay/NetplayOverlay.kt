@@ -48,6 +48,8 @@ fun NetplayOverlay(modifier: Modifier = Modifier) {
     val voice = remember(s) { VoiceChat(s) }
     DisposableEffect(s) { onDispose { voice.release() } }
     val talking by voice.talking.collectAsState()
+    val voiceError by voice.error.collectAsState()
+    val sessionError by s.errorMessage.collectAsState()
     val messages by s.chat.collectAsState()
 
     var chatOpen by remember { mutableStateOf(false) }
@@ -75,6 +77,8 @@ fun NetplayOverlay(modifier: Modifier = Modifier) {
         if (!s.isHost) {
             FilledTonalIconButton(onClick = { s.requestState() }) { Icon(Icons.Filled.Sync, contentDescription = "Resincronizar") }
         }
+        voiceError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+        sessionError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
     }
 
     if (chatOpen) {

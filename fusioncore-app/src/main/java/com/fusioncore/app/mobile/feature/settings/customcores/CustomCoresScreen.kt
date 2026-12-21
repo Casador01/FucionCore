@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.fusioncore.R
+import com.fusioncore.lib.core.custom.CustomCore
 import com.fusioncore.lib.library.GameSystem
 
 @Composable
@@ -40,6 +42,7 @@ fun CustomCoresScreen(
     val state by viewModel.state.collectAsState()
     var input by remember { mutableStateOf("") }
     var pendingInstall by remember { mutableStateOf<String?>(null) }
+    var pendingRemoval by remember { mutableStateOf<CustomCore?>(null) }
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -54,10 +57,11 @@ fun CustomCoresScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.custom_cores_install_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.custom_cores_install_hint), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.custom_cores_compatibility_hint), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text("usuario/repositorio o URL .so/.zip") },
+                    label = { Text(stringResource(R.string.custom_cores_input_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -78,30 +82,78 @@ fun CustomCoresScreen(
             Text(stringResource(R.string.custom_cores_none), style = MaterialTheme.typography.bodyMedium)
         }
         state.cores.forEach { core ->
-            var menu by remember { mutableStateOf(false) }
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(core.displayName, style = MaterialTheme.typography.titleSmall)
-                    Text("Origen: ${core.source}", style = MaterialTheme.typography.bodySmall)
-                    Text("SHA-256: ${core.sha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
-                    val systems = state.assignments[core.id].orEmpty()
-                    Text(
-                        if (systems.isEmpty()) stringResource(R.string.custom_cores_unassigned)
-                        else "Usado en: ${systems.joinToString()}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row {
-                        TextButton(onClick = { menu = true }) { Text(stringResource(R.string.custom_cores_assign)) }
-                        TextButton(onClick = { viewModel.uninstall(core) }) { Text(stringResource(R.string.custom_cores_remove)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            GameSystem.all().forEach { system ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(system.titleResId)) },
-                                    onClick = {
-                                        menu = false
-                                        viewModel.assign(core, system)
-                                    },
-                                )
+            key(core.id) {
+                var menu by remember { mutableStateOf(false) }
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(core.displayName, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.custom_cores_source, core.source),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            stringResource(R.string.custom_cores_abi, core.abi),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            stringResource(R.string.custom_cores_checksum, core.sha256),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        val systems = state.assignments[core.id].orEmpty()
+                        Text(
+                            if (systems.isEmpty()) {
+                                stringResource(R.string.custom_cores_unassigned)
+                            } else {
+                                stringResource(R.string.custom_cores_assigned_systems, systems.joinToString())
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (systems.isNotEmpty()) {
+                            GameSystem.all()
+                                .filter { it.id.dbname in systems }
+                                .forEach { system ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            stringResource(system.titleResId),
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        TextButton(
+                                            enabled = !state.busy,
+                                            onClick = { viewModel.unassign(core, system) },
+                                        ) {
+                                            Text(stringResource(R.string.custom_cores_use_default))
+                                        }
+                                    }
+                                }
+                        }
+                        Row {
+                            TextButton(
+                                enabled = !state.busy,
+                                onClick = { menu = true },
+                            ) {
+                                Text(stringResource(R.string.custom_cores_assign))
+                            }
+                            TextButton(
+                                enabled = !state.busy,
+                                onClick = { pendingRemoval = core },
+                            ) {
+                                Text(stringResource(R.string.custom_cores_remove))
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                GameSystem.all().forEach { system ->
+                                    DropdownMenuItem(
+                                        enabled = !state.busy,
+                                        text = { Text(stringResource(system.titleResId)) },
+                                        onClick = {
+                                            menu = false
+                                            viewModel.assign(core, system)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -122,6 +174,30 @@ fun CustomCoresScreen(
                 TextButton(onClick = { pendingInstall = null; viewModel.install(target) }) { Text(stringResource(R.string.ok)) }
             },
             dismissButton = { TextButton(onClick = { pendingInstall = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    pendingRemoval?.let { core ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text(stringResource(R.string.custom_cores_remove_title)) },
+            text = { Text(stringResource(R.string.custom_cores_remove_body, core.displayName)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.busy,
+                    onClick = {
+                        pendingRemoval = null
+                        viewModel.uninstall(core)
+                    },
+                ) {
+                    Text(stringResource(R.string.custom_cores_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoval = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
         )
     }
 }

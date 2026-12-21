@@ -14,6 +14,7 @@ data class CustomCore(
     val source: String,
     val sha256: String,
     val installedAt: Long,
+    val abi: String = "unknown",
 )
 
 /** Keeps track of user-installed libretro cores. Stored as JSON in the app preferences. */
@@ -39,7 +40,9 @@ class CustomCoreRegistry(private val sharedPreferences: SharedPreferences) {
     }
 
     private fun save(cores: List<CustomCore>) {
-        sharedPreferences.edit().putString(KEY, json.encodeToString(cores)).commit()
+        check(sharedPreferences.edit().putString(KEY, json.encodeToString(cores)).commit()) {
+            "No se pudo guardar el registro de núcleos."
+        }
     }
 
     companion object {

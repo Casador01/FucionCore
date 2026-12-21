@@ -30,6 +30,7 @@ import com.fusioncore.R
 import com.fusioncore.app.shared.settings.SystemVideoOverrides
 import com.fusioncore.lib.core.CoresSelection
 import com.fusioncore.lib.core.CoreVariablesManager
+import com.fusioncore.lib.library.CoreID
 import com.fusioncore.lib.library.GameSystem
 import com.fusioncore.lib.library.SystemCoreConfig
 
@@ -98,7 +99,16 @@ fun CoreEditorScreen(
                 Text(stringResource(R.string.core_editor_core_options) + (config?.let { " — ${it.coreID.coreDisplayName}" } ?: ""), style = MaterialTheme.typography.titleMedium)
                 val settings = config?.let { it.exposedSettings + it.exposedAdvancedSettings }.orEmpty()
                 if (settings.isEmpty()) {
-                    Text(stringResource(R.string.core_editor_no_options), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(
+                            if (config?.coreID == CoreID.CUSTOM) {
+                                R.string.core_editor_custom_core_no_options
+                            } else {
+                                R.string.core_editor_no_options
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 settings.forEach { setting ->
                     val prefKey = CoreVariablesManager.computeSharedPreferenceKey(setting.key, system.id.dbname)

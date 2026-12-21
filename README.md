@@ -9,9 +9,11 @@ FusionCore es una aplicación de emulación para Android basada en Libretro y en
 - Instalación de núcleos personalizados y opciones para configurar su imagen.
 - Administración de la biblioteca, guardados y controles.
 
-El multijugador no usa rollback: cada dispositivo ejecuta su propia emulación y puede desincronizarse. Para jugar fuera de la red local se necesita una VPN o configurar el acceso a la red. FusionCore no incluye juegos, ROM ni BIOS; utiliza únicamente archivos que tengas derecho a usar.
+El multijugador no usa rollback: cada dispositivo ejecuta su propia emulación y puede desincronizarse. Para reducir diferencias, todos deberían usar la misma versión del juego y el mismo núcleo; se puede solicitar una resincronización desde la partida. Para jugar fuera de la red local se necesita una VPN o configurar el acceso a la red. FusionCore no incluye juegos, ROM ni BIOS; utiliza únicamente archivos que tengas derecho a usar.
 
-Los núcleos no tienen que venir de un único emulador: se pueden instalar por separado desde una fuente que elijas, siempre que sean núcleos Libretro compatibles con Android y con la arquitectura del dispositivo. Comprueba la licencia del núcleo y de su proyecto de origen antes de descargarlo o redistribuirlo; que sea de código abierto no significa que todos permitan los mismos usos.
+En Android móvil, desde **Ajustes → BIOS** se pueden importar archivos de firmware obtenidos de tus propios dispositivos. FusionCore valida el MD5, instala solo BIOS admitidas y distingue archivos ausentes de archivos con contenido incorrecto.
+
+Los núcleos no tienen que venir de un único emulador: se pueden instalar por separado desde una fuente que elijas, siempre que sean núcleos Libretro compatibles con Android y con la arquitectura del dispositivo. FusionCore comprueba el formato ELF, la arquitectura y la presencia de nombres de funciones Libretro esperados, pero no puede detectar a qué consola corresponde un núcleo; comprueba esa compatibilidad antes de asignarlo. Los núcleos personalizados no exponen sus opciones internas ni admiten estados de guardado, aunque los ajustes de vídeo por sistema siguen disponibles. Comprueba la licencia del núcleo y de su proyecto de origen antes de descargarlo o redistribuirlo; que sea de código abierto no significa que todos permitan los mismos usos.
 
 ## Compilar
 
