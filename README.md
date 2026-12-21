@@ -25,6 +25,10 @@ El ZIP generado por GitHub no incluye el contenido del submódulo. Si descargast
 
 Para probar la aplicación, basta con compilar una variante `debug`; Android Gradle Plugin genera y usa una clave de depuración local automáticamente. Solo necesitas una clave de firma propia para crear una versión `release` que se vaya a distribuir o actualizar. En ese caso configura `RELEASE_KEYSTORE_PATH` (opcional; por defecto `release.jks`), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD`. En GitHub Actions, añade esos valores como GitHub Secrets; el flujo actual también requiere `RELEASE_KEYSTORE` y `RELEASE_KEYSTORE_PASSPHRASE` para descifrar el archivo de clave. No guardes contraseñas ni claves privadas en el repositorio.
 
+### Descargar una versión de prueba
+
+GitHub Actions compila automáticamente el APK `debug` al actualizar `main`. También puedes iniciar la compilación desde **Actions → Build debug APK → Run workflow**. Cuando termine, abre la ejecución y descarga el artefacto **FusionCore-debug**. El enlace del artefacto caduca a los 14 días. Esta versión no necesita claves propias, pero se instala como una app de prueba (`com.fusioncore.debug`).
+
 ## Origen y licencia
 
 FusionCore contiene modificaciones y componentes basados en [Lemuroid](https://github.com/Swordfish90/Lemuroid), de Swordfish90 y colaboradores. Se distribuye bajo la licencia GNU GPL v3.0; consulta `COPYING` y conserva los avisos de autoría y licencia. Los núcleos y otras dependencias pueden tener licencias propias que también deben respetarse.
