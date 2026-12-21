@@ -12,16 +12,25 @@
     <string name="custom_cores_subtitle">Add libretro cores from GitHub, a URL or a file</string>
     <string name="custom_cores_install_title">Install from GitHub</string>
     <string name="custom_cores_install_hint">Enter user/repository (uses the latest release containing an Android .so or .zip) or a direct https link to a .so/.zip.</string>
+    <string name="custom_cores_compatibility_hint">The app checks the ELF format, CPU architecture and presence of expected Libretro function names. It cannot confirm which console the core supports; verify that before assigning it.</string>
+    <string name="custom_cores_input_label">user/repository or .so/.zip URL</string>
     <string name="custom_cores_install_button">Install</string>
     <string name="custom_cores_import_file">Import file</string>
     <string name="custom_cores_installed">Installed cores</string>
     <string name="custom_cores_none">No custom cores installed yet.</string>
     <string name="custom_cores_unassigned">Not used by any system</string>
+    <string name="custom_cores_assigned_systems">Assigned systems: %1$s</string>
+    <string name="custom_cores_source">Source: %1$s</string>
+    <string name="custom_cores_abi">Device architecture: %1$s</string>
+    <string name="custom_cores_checksum">SHA-256: %1$s</string>
     <string name="custom_cores_assign">Use for system…</string>
+    <string name="custom_cores_use_default">Restore default</string>
     <string name="custom_cores_remove">Remove</string>
+    <string name="custom_cores_remove_title">Remove custom core?</string>
+    <string name="custom_cores_remove_body">Remove %1$s? Systems assigned to it will switch back to their default core.</string>
     <string name="custom_cores_limitations">Custom cores run without save states and without per-core options. In-game saves (SRAM) work normally.</string>
     <string name="custom_cores_warning_title">Install native code?</string>
-    <string name="custom_cores_warning_body">A core is native code that runs inside FusionCore with the same permissions as the app. Install only cores from sources you trust. The file is checked to be a libretro core for your CPU, but it cannot be checked for malicious behaviour.</string>
+    <string name="custom_cores_warning_body">A core is native code that runs inside FusionCore with the same permissions as the app. Install only cores from sources you trust. The ELF format, CPU architecture and expected Libretro function names are checked, but this does not guarantee system compatibility or rule out malicious behaviour.</string>
 
     <!-- Core editor -->
     <string name="core_editor_title">Core editor</string>
@@ -36,8 +45,20 @@
     <string name="core_editor_reset_video">Reset video</string>
     <string name="core_editor_core_options">Core options</string>
     <string name="core_editor_no_options">This core exposes no editable options.</string>
+    <string name="core_editor_custom_core_no_options">Custom cores do not expose their internal options here. Video settings above still apply to this system.</string>
     <string name="core_editor_default">Default</string>
     <string name="core_editor_reset_options">Reset options</string>
+
+    <!-- BIOS -->
+    <string name="settings_bios_import_title">Manage BIOS files</string>
+    <string name="settings_bios_import_hint">Import firmware you obtained from your own device. FusionCore checks its MD5 and installs only supported BIOS files.</string>
+    <string name="settings_bios_import_button">Import BIOS</string>
+    <string name="settings_bios_importing">Importing…</string>
+    <string name="settings_bios_refresh">Refresh</string>
+    <string name="settings_bios_import_success">Imported: %1$s</string>
+    <string name="settings_bios_import_failed">Could not import BIOS: %1$s</string>
+    <string name="settings_bios_category_invalid">Invalid files</string>
+    <string name="settings_bios_invalid_hint">The file does not match the expected checksum. Import a valid BIOS to replace it.</string>
 
     <!-- Multiplayer -->
     <string name="netplay_title">Multiplayer</string>

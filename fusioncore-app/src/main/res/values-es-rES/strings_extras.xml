@@ -10,16 +10,25 @@
     <string name="custom_cores_subtitle">Añade núcleos libretro desde GitHub, una URL o un archivo</string>
     <string name="custom_cores_install_title">Instalar desde GitHub</string>
     <string name="custom_cores_install_hint">Escribe usuario/repositorio (usa la última release con un .so o .zip de Android) o un enlace https directo a un .so/.zip.</string>
+    <string name="custom_cores_compatibility_hint">La app comprueba el formato ELF, la arquitectura de CPU y la presencia de nombres de funciones Libretro esperados. No puede confirmar qué consola admite el núcleo; verifícalo antes de asignarlo.</string>
+    <string name="custom_cores_input_label">usuario/repositorio o URL .so/.zip</string>
     <string name="custom_cores_install_button">Instalar</string>
     <string name="custom_cores_import_file">Importar archivo</string>
     <string name="custom_cores_installed">Núcleos instalados</string>
     <string name="custom_cores_none">Aún no hay núcleos personalizados.</string>
     <string name="custom_cores_unassigned">No lo usa ningún sistema</string>
+    <string name="custom_cores_assigned_systems">Sistemas asignados: %1$s</string>
+    <string name="custom_cores_source">Origen: %1$s</string>
+    <string name="custom_cores_abi">Arquitectura: %1$s</string>
+    <string name="custom_cores_checksum">SHA-256: %1$s</string>
     <string name="custom_cores_assign">Usar en sistema…</string>
+    <string name="custom_cores_use_default">Restaurar predeterminado</string>
     <string name="custom_cores_remove">Quitar</string>
+    <string name="custom_cores_remove_title">¿Quitar núcleo personalizado?</string>
+    <string name="custom_cores_remove_body">¿Quitar %1$s? Los sistemas que lo usan volverán a su núcleo predeterminado.</string>
     <string name="custom_cores_limitations">Los núcleos personalizados funcionan sin estados de guardado ni opciones propias. Los guardados del juego (SRAM) funcionan con normalidad.</string>
     <string name="custom_cores_warning_title">¿Instalar código nativo?</string>
-    <string name="custom_cores_warning_body">Un núcleo es código nativo que se ejecuta dentro de FusionCore con los mismos permisos que la app. Instala solo núcleos de fuentes de confianza. Se comprueba que sea un núcleo libretro para tu CPU, pero no se puede verificar que no sea malicioso.</string>
+    <string name="custom_cores_warning_body">Un núcleo es código nativo que se ejecuta dentro de FusionCore con los mismos permisos que la app. Instala solo núcleos de fuentes de confianza. Se comprueba el formato ELF, la arquitectura y la presencia de nombres de funciones Libretro, pero eso no garantiza compatibilidad con el sistema ni descarta código malicioso.</string>
 
     <string name="core_editor_title">Editor de núcleos</string>
     <string name="core_editor_subtitle">Resolución, escalado, filtros y opciones del núcleo por sistema</string>
@@ -33,8 +42,19 @@
     <string name="core_editor_reset_video">Restablecer vídeo</string>
     <string name="core_editor_core_options">Opciones del núcleo</string>
     <string name="core_editor_no_options">Este núcleo no expone opciones editables.</string>
+    <string name="core_editor_custom_core_no_options">Los núcleos personalizados no muestran aquí sus opciones internas. Los ajustes de vídeo anteriores siguen aplicándose a este sistema.</string>
     <string name="core_editor_default">Predeterminado</string>
     <string name="core_editor_reset_options">Restablecer opciones</string>
+
+    <string name="settings_bios_import_title">Administrar archivos BIOS</string>
+    <string name="settings_bios_import_hint">Importa el firmware obtenido de tu propio dispositivo. FusionCore comprueba su MD5 e instala solo BIOS admitidas.</string>
+    <string name="settings_bios_import_button">Importar BIOS</string>
+    <string name="settings_bios_importing">Importando…</string>
+    <string name="settings_bios_refresh">Actualizar</string>
+    <string name="settings_bios_import_success">Importada: %1$s</string>
+    <string name="settings_bios_import_failed">No se pudo importar la BIOS: %1$s</string>
+    <string name="settings_bios_category_invalid">Archivos no válidos</string>
+    <string name="settings_bios_invalid_hint">El archivo no coincide con la suma de comprobación esperada. Importa una BIOS válida para reemplazarlo.</string>
 
     <string name="netplay_title">Multijugador</string>
     <string name="netplay_subtitle">Crea o únete a una sala con código de invitación (LAN / punto de acceso)</string>

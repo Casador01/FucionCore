@@ -35,7 +35,9 @@ import com.swordfish.libretrodroid.ImmersiveMode
 import com.swordfish.libretrodroid.Variable
 import com.swordfish.libretrodroid.ViewportAlignment
 import com.swordfish.libretrodroid.VirtualFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -123,20 +125,37 @@ class GameViewModelRetroGameView(
                 }
             }
         }
-        scope.launch {
-            view.getGLRetroEvents().filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>().first()
-            if (session.isHost) {
-                currentGame?.let { session.announceGame(GameInfo(it.systemId, it.fileName, it.title)) }
+        if (session.isHost) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 session.stateRequests.collect {
-                    runCatching { session.pushState(view.serializeState(true)) }
+                    try {
+                        session.pushState(view.serializeState(true))
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        Timber.e(exception, "Failed to serialize multiplayer save state")
+                    }
                 }
-            } else {
-                session.requestState()
             }
-        }
-        if (!session.isHost) {
             scope.launch {
-                session.incomingState.collect { bytes -> runCatching { view.unserializeState(bytes) } }
+                view.getGLRetroEvents().filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>().first()
+                currentGame?.let { session.announceGame(GameInfo(it.systemId, it.fileName, it.title)) }
+            }
+        } else {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                session.incomingState.collect { bytes ->
+                    try {
+                        view.unserializeState(bytes)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        Timber.e(exception, "Failed to apply multiplayer save state")
+                    }
+                }
+            }
+            scope.launch {
+                view.getGLRetroEvents().filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>().first()
+                session.requestState()
             }
         }
     }

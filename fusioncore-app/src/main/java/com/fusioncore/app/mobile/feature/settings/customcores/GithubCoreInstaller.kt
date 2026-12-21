@@ -56,25 +56,46 @@ class GithubCoreInstaller(
             }
         }
 
-    suspend fun installFromUri(uri: Uri): CustomCore =
+    suspend fun installFromUri(
+        uri: Uri,
+        onProgress: (String) -> Unit,
+    ): CustomCore =
         withContext(Dispatchers.IO) {
             val tmp = File(context.cacheDir, "core_import.tmp").apply { delete() }
             try {
+                onProgress("Copiando archivo…")
                 val input =
                     context.contentResolver.openInputStream(uri)
                         ?: throw InstallException("No se pudo abrir el archivo.")
-                input.use { ins -> tmp.outputStream().use { ins.copyTo(it) } }
+                input.use { ins -> tmp.outputStream().use { ins.copyTo(it, MAX_SIZE) } }
                 val name = uri.lastPathSegment.orEmpty()
                 val lib = extractLibrary(tmp, name)
-                finishInstall(lib, "archivo local", {})
+                finishInstall(lib, "archivo local", onProgress)
             } finally {
                 tmp.delete()
             }
         }
 
     fun uninstall(core: CustomCore) {
-        File(core.path).parentFile?.deleteRecursively()
-        registry.remove(core.id)
+        val root = File(context.filesDir, "custom_cores").canonicalFile
+        val directory = File(core.path).canonicalFile.parentFile
+            ?: throw InstallException("La ruta del núcleo no es válida.")
+        check(directory.parentFile == root) { "La ruta del núcleo no pertenece al directorio de la app." }
+        if (directory.exists()) {
+            val backup = File(root, ".${directory.name}-${System.nanoTime()}.bak")
+            check(directory.renameTo(backup)) { "No se pudo preparar la eliminación del núcleo." }
+            try {
+                registry.remove(core.id)
+            } catch (e: Exception) {
+                if (!backup.renameTo(directory)) {
+                    throw InstallException("No se pudo eliminar el núcleo ni restaurar sus archivos.")
+                }
+                throw e
+            }
+            backup.deleteRecursively()
+        } else {
+            registry.remove(core.id)
+        }
     }
 
     // ---- internals ----
@@ -84,27 +105,58 @@ class GithubCoreInstaller(
         source: String,
         onProgress: (String) -> Unit,
     ): CustomCore {
-        onProgress("Validando núcleo…")
-        LibretroLibraryValidator.validate(lib)?.let { throw InstallException(it) }
+        try {
+            onProgress("Validando núcleo…")
+            LibretroLibraryValidator.validate(lib)?.let { throw InstallException(it) }
 
-        val id = deriveId(lib.name)
-        val dir = File(context.filesDir, "custom_cores/$id").apply { deleteRecursively(); mkdirs() }
-        val dest = File(dir, "${id}_libretro_android.so")
-        lib.copyTo(dest, overwrite = true)
-        dest.setReadOnly()
-        lib.delete()
+            val id = deriveId(lib.name)
+            val root = File(context.filesDir, "custom_cores")
+            check(root.isDirectory || root.mkdirs()) { "No se pudo crear el directorio de núcleos." }
+            val destination = File(root, id)
+            val staging = File(root, ".$id-${System.nanoTime()}.tmp")
+            val backup = File(root, ".$id-${System.nanoTime()}.bak")
+            var oldMoved = false
+            var newMoved = false
 
-        val core =
-            CustomCore(
-                id = id,
-                displayName = id.replace('_', ' ').replaceFirstChar { it.uppercase() },
-                path = dest.absolutePath,
-                source = source,
-                sha256 = sha256(dest),
-                installedAt = System.currentTimeMillis(),
-            )
-        registry.add(core)
-        return core
+            try {
+                check(staging.mkdirs()) { "No se pudo preparar la instalación del núcleo." }
+                val stagedLibrary = File(staging, "${id}_libretro_android.so")
+                lib.copyTo(stagedLibrary, overwrite = true)
+                check(stagedLibrary.setReadOnly()) { "No se pudo proteger el archivo del núcleo." }
+
+                if (destination.exists()) {
+                    check(destination.renameTo(backup)) { "No se pudo reemplazar la instalación anterior." }
+                    oldMoved = true
+                }
+                check(staging.renameTo(destination)) { "No se pudo completar la instalación del núcleo." }
+                newMoved = true
+
+                val installedLibrary = File(destination, stagedLibrary.name)
+                val core =
+                    CustomCore(
+                        id = id,
+                        displayName = id.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                        path = installedLibrary.absolutePath,
+                        source = source,
+                        sha256 = sha256(installedLibrary),
+                        installedAt = System.currentTimeMillis(),
+                        abi = LibretroLibraryValidator.architecture(installedLibrary) ?: "unknown",
+                    )
+                registry.add(core)
+                backup.deleteRecursively()
+                return core
+            } catch (e: Exception) {
+                if (newMoved) destination.deleteRecursively()
+                if (oldMoved && backup.exists() && !backup.renameTo(destination)) {
+                    throw InstallException("Falló la instalación y no se pudo restaurar el núcleo anterior.")
+                }
+                throw e
+            } finally {
+                staging.deleteRecursively()
+            }
+        } finally {
+            lib.delete()
+        }
     }
 
     private fun deriveId(fileName: String): String {
@@ -152,7 +204,7 @@ class GithubCoreInstaller(
                 .filter { it.second > 0 }
                 .maxByOrNull { it.second }
                 ?: throw InstallException(
-                    "La release no incluye ningún .so/.zip compatible con ${Build.SUPPORTED_ABIS.first()}.",
+                    "La release no incluye ningún .so/.zip compatible con ${Build.SUPPORTED_ABIS.joinToString()}.",
                 )
         return best.first.getString("browser_download_url")
     }
@@ -165,10 +217,13 @@ class GithubCoreInstaller(
                 n.endsWith(".zip") -> 5
                 else -> return 0
             }
-        val mine = ABI_TOKENS[Build.SUPPORTED_ABIS.first()].orEmpty()
-        val others = ABI_TOKENS.filterKeys { it != Build.SUPPORTED_ABIS.first() }.values.flatten()
-        if (mine.any { n.contains(it) }) score += 20
-        else if (others.any { n.contains(it) }) return 0
+        val supportedAbis = Build.SUPPORTED_ABIS.toSet()
+        val supportedAbiRank =
+            supportedAbis.indexOfFirst { abi -> ABI_TOKENS[abi].orEmpty().any { n.contains(it) } }
+        val unsupportedMatches =
+            ABI_TOKENS.filterKeys { it !in supportedAbis }.values.flatten().any { n.contains(it) }
+        if (supportedAbiRank >= 0) score += 20 - supportedAbiRank
+        else if (unsupportedMatches) return 0
         if (n.contains("android")) score += 5
         if (n.contains("libretro")) score += 3
         return score
@@ -187,27 +242,44 @@ class GithubCoreInstaller(
             file.copyTo(it, overwrite = true)
         }
 
-        val mine = ABI_TOKENS[Build.SUPPORTED_ABIS.first()].orEmpty()
-        var bestName: String? = null
-        var bestScore = -1
+        val supportedAbis = Build.SUPPORTED_ABIS.filter { it in ABI_TOKENS }
+        var bestRank = Int.MAX_VALUE
+        var candidateIndex = 0
         var bestFile: File? = null
-        ZipInputStream(FileInputStream(file)).use { zip ->
-            generateSequence { zip.nextEntry }.forEach { entry ->
-                if (entry.isDirectory || !entry.name.lowercase().endsWith(".so")) return@forEach
-                val score = if (mine.any { entry.name.lowercase().contains(it) }) 2 else 1
-                if (score > bestScore) {
-                    // Only the base name is used: zip paths are never written to disk (no zip-slip).
+        var validationError: String? = null
+        try {
+            ZipInputStream(FileInputStream(file)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory || !entry.name.lowercase().endsWith(".so")) continue
                     val safe = entry.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    val out = File(context.cacheDir, "extracted_$safe")
-                    out.outputStream().use { zip.copyTo(it, MAX_SIZE) }
-                    bestFile?.delete()
-                    bestFile = out
-                    bestName = safe
-                    bestScore = score
+                    val candidate = File(context.cacheDir, "core_candidate_${candidateIndex++}_$safe")
+                    try {
+                        candidate.outputStream().use { zip.copyTo(it, MAX_SIZE) }
+                        val error = LibretroLibraryValidator.validate(candidate)
+                        val abi = LibretroLibraryValidator.architecture(candidate)
+                        val rank = abi?.let(supportedAbis::indexOf) ?: -1
+                        if (error == null && rank >= 0 && rank < bestRank) {
+                            bestFile?.delete()
+                            bestFile = candidate
+                            bestRank = rank
+                        } else {
+                            validationError = validationError ?: error
+                            candidate.delete()
+                        }
+                    } catch (e: Exception) {
+                        candidate.delete()
+                        throw e
+                    }
                 }
             }
+        } catch (e: Exception) {
+            bestFile?.delete()
+            throw e
         }
-        return bestFile ?: throw InstallException("El .zip no contiene ningún archivo .so.")
+        return bestFile ?: throw InstallException(
+            validationError ?: "El .zip no contiene un núcleo compatible con ${Build.SUPPORTED_ABIS.joinToString()}.",
+        )
     }
 
     private fun InputStream.copyTo(
@@ -303,18 +375,24 @@ class GithubCoreInstaller(
 object LibretroLibraryValidator {
     private val MACHINES = mapOf("arm64-v8a" to 183, "armeabi-v7a" to 40, "x86_64" to 62, "x86" to 3)
 
-    /** Returns an error message, or null if the file looks like a libretro core for this device. */
-    fun validate(file: File): String? {
+    fun architecture(file: File): String? {
+        if (file.length() < 20) return null
         val header = ByteArray(20)
-        file.inputStream().use { if (it.read(header) < 20) return "Archivo demasiado pequeño." }
+        file.inputStream().use { if (it.read(header) < 20) return null }
         if (header[0] != 0x7F.toByte() || header[1] != 'E'.code.toByte() ||
             header[2] != 'L'.code.toByte() || header[3] != 'F'.code.toByte()
-        ) return "No es una biblioteca nativa (.so) válida."
+        ) return null
 
         val machine = (header[18].toInt() and 0xFF) or ((header[19].toInt() and 0xFF) shl 8)
-        val supported = Build.SUPPORTED_ABIS.mapNotNull { MACHINES[it] }
-        if (machine !in supported) {
-            return "El núcleo está compilado para otra arquitectura (${Build.SUPPORTED_ABIS.first()} requerido)."
+        return MACHINES.entries.firstOrNull { it.value == machine }?.key
+    }
+
+    /** Returns an error message, or null if the file looks like a libretro core for this device. */
+    fun validate(file: File): String? {
+        if (file.length() < 20) return "Archivo demasiado pequeño."
+        val abi = architecture(file) ?: return "No es una biblioteca ELF compatible."
+        if (abi !in Build.SUPPORTED_ABIS) {
+            return "El núcleo es $abi; el dispositivo soporta ${Build.SUPPORTED_ABIS.joinToString()}."
         }
         for (symbol in listOf("retro_api_version", "retro_run", "retro_load_game")) {
             if (!containsBytes(file, symbol.toByteArray())) return "No parece un núcleo libretro (falta $symbol)."
