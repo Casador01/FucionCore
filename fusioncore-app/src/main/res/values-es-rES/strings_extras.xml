@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_category_extras">Extras</string>
+
+    <string name="settings_title_clear_cache">Borrar caché</string>
+    <string name="settings_description_clear_cache">Caché en uso: %1$s. Libera almacenamiento; las copias de ROM se recrean cuando hacen falta.</string>
+    <string name="settings_clear_cache_confirm">Se borrarán todos los archivos en caché. Tus partidas guardadas, estados y biblioteca no se ven afectados.</string>
+
+    <string name="custom_cores_title">Instalar más núcleos</string>
+    <string name="custom_cores_subtitle">Añade núcleos libretro desde GitHub, una URL o un archivo</string>
+    <string name="custom_cores_install_title">Instalar desde GitHub</string>
+    <string name="custom_cores_install_hint">Escribe usuario/repositorio (usa la última release con un .so o .zip de Android) o un enlace https directo a un .so/.zip.</string>
+    <string name="custom_cores_install_button">Instalar</string>
+    <string name="custom_cores_import_file">Importar archivo</string>
+    <string name="custom_cores_installed">Núcleos instalados</string>
+    <string name="custom_cores_none">Aún no hay núcleos personalizados.</string>
+    <string name="custom_cores_unassigned">No lo usa ningún sistema</string>
+    <string name="custom_cores_assign">Usar en sistema…</string>
+    <string name="custom_cores_remove">Quitar</string>
+    <string name="custom_cores_limitations">Los núcleos personalizados funcionan sin estados de guardado ni opciones propias. Los guardados del juego (SRAM) funcionan con normalidad.</string>
+    <string name="custom_cores_warning_title">¿Instalar código nativo?</string>
+    <string name="custom_cores_warning_body">Un núcleo es código nativo que se ejecuta dentro de FusionCore con los mismos permisos que la app. Instala solo núcleos de fuentes de confianza. Se comprueba que sea un núcleo libretro para tu CPU, pero no se puede verificar que no sea malicioso.</string>
+
+    <string name="core_editor_title">Editor de núcleos</string>
+    <string name="core_editor_subtitle">Resolución, escalado, filtros y opciones del núcleo por sistema</string>
+    <string name="core_editor_system">Sistema</string>
+    <string name="core_editor_video">Vídeo</string>
+    <string name="core_editor_filter">Filtro de pantalla (global/default/crt/lcd/smooth/sharp)</string>
+    <string name="core_editor_hd">Modo HD (global/on/off)</string>
+    <string name="core_editor_hd_quality">Calidad HD (global/0/1/2)</string>
+    <string name="core_editor_alignment">Alineación (global/top/center/bottom)</string>
+    <string name="core_editor_scale">Tamaño de pantalla</string>
+    <string name="core_editor_reset_video">Restablecer vídeo</string>
+    <string name="core_editor_core_options">Opciones del núcleo</string>
+    <string name="core_editor_no_options">Este núcleo no expone opciones editables.</string>
+    <string name="core_editor_default">Predeterminado</string>
+    <string name="core_editor_reset_options">Restablecer opciones</string>
+
+    <string name="netplay_title">Multijugador</string>
+    <string name="netplay_subtitle">Crea o únete a una sala con código de invitación (LAN / punto de acceso)</string>
+    <string name="netplay_intro">Jueguen juntos en el mismo Wi-Fi o punto de acceso. Todos necesitan el mismo juego en su biblioteca. Es compartición de entradas con resincronización de estado, no netplay perfecto fotograma a fotograma: en juegos rápidos puede haber desfases, usa el botón de sincronizar.</string>
+    <string name="netplay_name">Tu nombre</string>
+    <string name="netplay_host_title">Crear sala</string>
+    <string name="netplay_host_hint">Este dispositivo ejecuta la sala y es el jugador 1.</string>
+    <string name="netplay_create_room">Crear sala</string>
+    <string name="netplay_join_title">Unirse a una sala</string>
+    <string name="netplay_code">Código de invitación</string>
+    <string name="netplay_join">Unirse</string>
+    <string name="netplay_room_host">Eres el anfitrión</string>
+    <string name="netplay_room_guest">Conectado a una sala</string>
+    <string name="netplay_invite_code">Código de invitación</string>
+    <string name="netplay_copy">Copiar</string>
+    <string name="netplay_host_next">Ahora abre un juego de tu biblioteca: los invitados lo iniciarán automáticamente.</string>
+    <string name="netplay_guest_wait">Esperando a que el anfitrión inicie un juego…</string>
+    <string name="netplay_players">Jugadores</string>
+    <string name="netplay_leave">Salir de la sala</string>
+    <string name="netplay_game_missing">No tienes \"%1$s\" en tu biblioteca.</string>
+    <string name="settings_title_performance_mode">Modo de alto rendimiento</string>
+    <string name="settings_description_performance_mode">Pide a Android rendimiento sostenido y sube la prioridad de los hilos de emulación mientras juegas. Puede gastar más batería y calentar el dispositivo.</string>
+</resources>

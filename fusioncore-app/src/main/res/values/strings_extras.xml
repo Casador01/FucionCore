@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_category_extras">Extras</string>
+
+    <!-- Cache -->
+    <string name="settings_title_clear_cache">Clear cache</string>
+    <string name="settings_description_clear_cache">Cache in use: %1$s. Frees storage; cached ROM copies are recreated when needed.</string>
+    <string name="settings_clear_cache_confirm">All cached files will be deleted. Saves, states and your library are not affected.</string>
+
+    <!-- Custom cores -->
+    <string name="custom_cores_title">Install more cores</string>
+    <string name="custom_cores_subtitle">Add libretro cores from GitHub, a URL or a file</string>
+    <string name="custom_cores_install_title">Install from GitHub</string>
+    <string name="custom_cores_install_hint">Enter user/repository (uses the latest release containing an Android .so or .zip) or a direct https link to a .so/.zip.</string>
+    <string name="custom_cores_install_button">Install</string>
+    <string name="custom_cores_import_file">Import file</string>
+    <string name="custom_cores_installed">Installed cores</string>
+    <string name="custom_cores_none">No custom cores installed yet.</string>
+    <string name="custom_cores_unassigned">Not used by any system</string>
+    <string name="custom_cores_assign">Use for system…</string>
+    <string name="custom_cores_remove">Remove</string>
+    <string name="custom_cores_limitations">Custom cores run without save states and without per-core options. In-game saves (SRAM) work normally.</string>
+    <string name="custom_cores_warning_title">Install native code?</string>
+    <string name="custom_cores_warning_body">A core is native code that runs inside FusionCore with the same permissions as the app. Install only cores from sources you trust. The file is checked to be a libretro core for your CPU, but it cannot be checked for malicious behaviour.</string>
+
+    <!-- Core editor -->
+    <string name="core_editor_title">Core editor</string>
+    <string name="core_editor_subtitle">Resolution, scaling, filters and core options per system</string>
+    <string name="core_editor_system">System</string>
+    <string name="core_editor_video">Video</string>
+    <string name="core_editor_filter">Screen filter (global/default/crt/lcd/smooth/sharp)</string>
+    <string name="core_editor_hd">HD mode (global/on/off)</string>
+    <string name="core_editor_hd_quality">HD quality (global/0/1/2)</string>
+    <string name="core_editor_alignment">Alignment (global/top/center/bottom)</string>
+    <string name="core_editor_scale">Screen size</string>
+    <string name="core_editor_reset_video">Reset video</string>
+    <string name="core_editor_core_options">Core options</string>
+    <string name="core_editor_no_options">This core exposes no editable options.</string>
+    <string name="core_editor_default">Default</string>
+    <string name="core_editor_reset_options">Reset options</string>
+
+    <!-- Multiplayer -->
+    <string name="netplay_title">Multiplayer</string>
+    <string name="netplay_subtitle">Create or join a room by invite code (LAN / hotspot)</string>
+    <string name="netplay_intro">Play together on the same Wi-Fi or hotspot. Everyone needs the same game in their library. This is input sharing with state resync, not frame-perfect netplay: fast-paced games may drift, use the sync button.</string>
+    <string name="netplay_name">Your name</string>
+    <string name="netplay_host_title">Host a room</string>
+    <string name="netplay_host_hint">This device runs the room and is player 1.</string>
+    <string name="netplay_create_room">Create room</string>
+    <string name="netplay_join_title">Join a room</string>
+    <string name="netplay_code">Invite code</string>
+    <string name="netplay_join">Join</string>
+    <string name="netplay_room_host">You are hosting</string>
+    <string name="netplay_room_guest">Connected to a room</string>
+    <string name="netplay_invite_code">Invite code</string>
+    <string name="netplay_copy">Copy</string>
+    <string name="netplay_host_next">Now open a game from your library: guests will launch it automatically.</string>
+    <string name="netplay_guest_wait">Waiting for the host to start a game…</string>
+    <string name="netplay_players">Players</string>
+    <string name="netplay_leave">Leave room</string>
+    <string name="netplay_game_missing">You do not have \"%1$s\" in your library.</string>
+    <string name="settings_title_performance_mode">High performance mode</string>
+    <string name="settings_description_performance_mode">Asks Android for sustained performance and raises the priority of the emulation threads while playing. May use more battery and warm the device.</string>
+</resources>
