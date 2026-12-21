@@ -1,0 +1,2 @@
+# FucionCore
+Emulador Android FusionCore
